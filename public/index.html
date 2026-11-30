@@ -261,6 +261,7 @@ body::before{
 .mk-pill .mk-s{color:rgba(255,255,255,0.3);}
 .mk-pill.open{color:#fff;border-color:rgba(255,255,255,0.55);background:rgba(255,255,255,0.1);box-shadow:0 0 14px rgba(255,255,255,0.25);}
 .mk-pill.open .mk-s{color:#fff;}
+.mk-pill.lunch .mk-s{color:#ffc247;}
 .mk-led{display:inline-block;width:7px;height:7px;margin-right:5px;border-radius:50%;background:#ff1f3d;box-shadow:0 0 8px 2px rgba(255,31,61,0.85);vertical-align:middle;animation:mkBlink 1s steps(2,jump-none) infinite;}
 @keyframes mkBlink{0%{opacity:1;}50%{opacity:0.15;}100%{opacity:1;}}
 .mk-dot{position:absolute;width:9px;height:9px;margin:-4.5px 0 0 -4.5px;border-radius:50%;background:rgba(255,255,255,0.35);}
@@ -392,6 +393,11 @@ body::before{
 .acct-node.funded{border-width:2px;box-shadow:0 0 16px color-mix(in srgb, var(--ac,var(--cyan)) 60%, transparent), 0 0 4px var(--gold) inset;}
 .acct-node .an-badge{position:absolute;bottom:-9px;left:50%;transform:translateX(-50%);z-index:7;font-size:9px;background:var(--gold);color:#1a1400;padding:1px 5px;border-radius:8px;font-family:var(--mono);font-weight:800;letter-spacing:0.5px;}
 .acct-node .an-badge.reserved{background:var(--red);color:#fff;}
+.acct-node.inact-warn,.acct-node.inact-over{border-color:#ff1f3d!important;border-width:2px;animation:inactBlink 1.1s ease-in-out infinite;}
+.acct-node.inact-over{animation-duration:0.55s;}
+.acct-node .an-payout.inact-t{color:#ff6b7d;font-weight:700;font-size:8px;animation:inactTxt 1.1s steps(2,jump-none) infinite;}
+@keyframes inactBlink{0%,100%{box-shadow:0 0 22px 4px rgba(255,31,61,0.85);border-color:#ff1f3d;}50%{box-shadow:0 0 4px 0 rgba(255,31,61,0.2);border-color:rgba(255,31,61,0.3);}}
+@keyframes inactTxt{0%{opacity:1;}50%{opacity:0.25;}100%{opacity:1;}}
 .acct-node.reserved{border-width:2px;box-shadow:0 0 16px color-mix(in srgb, var(--ac,var(--cyan)) 60%, transparent), 0 0 4px var(--gold) inset;}
 .node-icon.tr-dot{width:19px;height:19px;border-radius:50%;font-size:12px;font-weight:900;padding:0;line-height:1;background:rgba(6,2,16,0.96);border-width:2px;}
 .node-icon.tr-dot.done{border-color:#39ff14;color:#39ff14;text-shadow:0 0 6px #39ff14;box-shadow:0 0 8px #39ff14,0 0 18px rgba(57,255,20,0.55),inset 0 0 6px rgba(57,255,20,0.35);}
@@ -839,6 +845,7 @@ body[data-mode="options"] .topbar{border-bottom:1px solid rgba(255,45,240,0.55);
     <div class="modal-body">
       <div class="field"><label>Firm Name</label><input type="text" id="firmName" placeholder="e.g. Apex Trader Funding"></div>
       <div class="field"><label>Node Color</label><div class="color-picker" id="colorPicker"></div></div>
+      <div class="field"><label>Inactivity rule — trade each account at least once every N days (0 = none)</label><input type="number" id="firmInactDays" min="0" max="365" placeholder="e.g. 7"></div>
       <label style="display:flex;align-items:center;gap:10px;font-family:var(--mono);font-size:11px;color:var(--bright);cursor:pointer;margin-top:4px;"><input type="checkbox" id="firmTrackTraded" checked style="width:16px;height:16px;accent-color:#39ff14;"> Include in "Traded Today" tracking</label>
       <div style="font-size:10px;color:var(--dim);font-family:var(--mono);margin:4px 0 0 26px;">Uncheck to hide this firm from the traded-today circles, counters and gauge.</div>
       <button class="btn" id="btnMoveFirm" style="margin-top:14px;display:none;"></button>
@@ -1220,6 +1227,20 @@ async function save(){
   }catch(e){ console.error('save error', e); pushFeed('⚠ Save failed — check your connection'); }
 }
 
+/* ---------- Inactivity rule: prop firms close accounts that aren't traded within a window ---------- */
+function defaultInactDays(name){ name=(name||'').toLowerCase(); if(name.includes('tradeify')) return 7; if(name.includes('lucid')) return 29; if(/future\s*s?\s*elite/.test(name)) return 30; return 0; }
+function firmInactDays(firm){ return (firm && firm.inactivityDays!=null) ? firm.inactivityDays : defaultInactDays(firm && firm.name); }
+function lastTradeTs(firmId, acctId){ let m=0; for(const t of state.trades){ if(t.firmId===firmId && t.accountId===acctId && t.ts>m) m=t.ts; } return m; }
+function inactStatus(firm, a){
+  const days = firmInactDays(firm); if(!days) return null;
+  const last = lastTradeTs(firm.id, a.id);
+  let base = last;
+  if(!base){ if(!a.watchSince){ a.watchSince = Date.now(); save(); } base = a.watchSince; }   // no trade logged yet: start counting from when PULSE first saw the account
+  const msLeft = base + days*86400000 - Date.now();
+  const left = Math.ceil(msLeft/86400000);
+  const warnAt = days<=10 ? 2 : 5;
+  return { days, last, left, overdue: msLeft<=0, warn: msLeft<=0 || left<=warnAt };
+}
 function getFirm(id){ return state.firms.find(f=>f.id===id); }
 function getAccount(firmId, acctId){ const f=getFirm(firmId); return f ? f.accounts.find(a=>a.id===acctId) : null; }
 function scopeParts(){
@@ -1636,15 +1657,19 @@ const WORLD = {cols:143, rows:55, data:"0000000000000000000000001000000000001111
 const MARKETS = [
   {name:'NEW YORK', lon:-74.0, lat:40.7, tz:'America/New_York', open:[9.5,16]},
   {name:'LONDON',   lon:-0.1,  lat:51.5, tz:'Europe/London',    open:[8,16.5]},
-  {name:'TOKYO',    lon:139.7, lat:35.7, tz:'Asia/Tokyo',       open:[9,15]}
+  {name:'TOKYO',    lon:139.7, lat:35.7, tz:'Asia/Tokyo',       open:[[9,11.5],[12.5,15.5]]}   // TSE: 9:00-11:30 and 12:30-15:30 JST (close extended to 15:30 in Nov 2024)
 ];
-function marketIsOpen(m){
+function marketState(m){
   const parts = new Intl.DateTimeFormat('en-US',{timeZone:m.tz,weekday:'short',hour:'numeric',minute:'numeric',hour12:false}).formatToParts(new Date());
   const g = t=>parts.find(p=>p.type===t).value;
-  const wd = g('weekday'); if(wd==='Sat'||wd==='Sun') return false;
+  const wd = g('weekday'); if(wd==='Sat'||wd==='Sun') return 'closed';
   const h = (parseInt(g('hour'),10)%24) + parseInt(g('minute'),10)/60;
-  return h>=m.open[0] && h<m.open[1];
+  const ss = Array.isArray(m.open[0]) ? m.open : [m.open];            // one or more sessions (e.g. Tokyo has a lunch break)
+  if(ss.some(x=>h>=x[0] && h<x[1])) return 'open';
+  if(ss.length>1 && h>=ss[0][1] && h<ss[ss.length-1][0]) return 'lunch';
+  return 'closed';
 }
+function marketIsOpen(m){ return marketState(m)==='open'; }
 function renderWorldMap(){
   const stage = document.getElementById('networkStage'), box = document.getElementById('worldMap'), cv = document.getElementById('worldCanvas');
   if(!stage||!box||!cv) return;
@@ -1656,7 +1681,7 @@ function renderWorldMap(){
   const mapW = step*WORLD.cols, mapH = step*WORLD.rows;
   const ox = (W-mapW)/2, oy = (H-mapH)/2;
   const proj = (lon,lat)=>({x: ox + ((lon+180)/360)*mapW, y: oy + ((77.5+1.25-lat)/2.5)*step});
-  const open = MARKETS.map(marketIsOpen);
+  const states = MARKETS.map(marketState), open = states.map(x=>x==='open');
   const glows = MARKETS.map((m,i)=>open[i]?proj(m.lon,m.lat):null).filter(Boolean);
   const sigma = mapW*0.11, r = Math.max(1.1, step*0.26);
   for(let j=0;j<WORLD.rows;j++){
@@ -1674,9 +1699,9 @@ function renderWorldMap(){
     const p = proj(m.lon,m.lat);
     const x = Math.max(60, Math.min(W-60, p.x));
     const dot = document.createElement('div'); dot.className='mk-dot'+(open[i]?' open':''); dot.style.left=p.x+'px'; dot.style.top=p.y+'px';
-    const pill = document.createElement('div'); pill.className='mk-pill'+(open[i]?' open':'');
+    const pill = document.createElement('div'); pill.className='mk-pill'+(open[i]?' open':'')+(states[i]==='lunch'?' lunch':'');
     pill.style.left=x+'px'; pill.style.top=p.y+'px';
-    pill.innerHTML = m.name+' <span class="mk-s">'+(open[i]?'<i class="mk-led"></i>OPEN':'CLOSED')+'</span>';
+    pill.innerHTML = m.name+' <span class="mk-s">'+(open[i]?'<i class="mk-led"></i>OPEN':(states[i]==='lunch'?'LUNCH BREAK':'CLOSED'))+'</span>';
     box.appendChild(dot); box.appendChild(pill);
     // nudge the label off any node it would sit behind
     const pw = pill.offsetWidth, ph = pill.offsetHeight;
@@ -1831,9 +1856,10 @@ function renderNetworkCore(){
         const aHit = aProx>=100;
         const isFunded = accountType(a)==='funded';
         const isReserved = !isFunded && !!a.reserved;
+        const ina = inactStatus(firm, a);
 
         const an = document.createElement('div');
-        an.className = 'acct-node' + (active?' active':'') + (aHit?' payout-hit':'') + (isFunded?' funded':'') + (isReserved?' reserved':'');
+        an.className = 'acct-node' + (active?' active':'') + (aHit?' payout-hit':'') + (isFunded?' funded':'') + (isReserved?' reserved':'') + (ina&&ina.warn?(ina.overdue?' inact-over':' inact-warn'):'');
         an.style.setProperty('--ac', firm.color);
         an.style.setProperty('--pulsedur', pulseDurForProximity(aProx));
         an.style.left=(ax-38)+'px'; an.style.top=(ay-33)+'px';
@@ -1842,8 +1868,10 @@ function renderNetworkCore(){
         else if(isReserved && remaining<=0) statusText = '🕓 ready — queued';
         else if(remaining<=0) statusText = isFunded?'🎯 payout ready':'✅ eval passed';
         else statusText = fmt(remaining)+(isFunded?' to payout':' to pass');
+        if(ina && ina.warn){ statusText = ina.overdue ? '⏱ TRADE NOW!' : '⏱ TRADE IN '+Math.max(ina.left,0)+'d'; an.title = (ina.overdue?'Past the ':'Inactivity rule: ')+ina.days+'-day window — '+(ina.last?'last trade '+new Date(ina.last).toLocaleDateString():'no trade logged yet')+'. Place a trade to reset it.'; }
+        else if(ina){ an.title = 'Inactivity rule: trade within '+ina.days+' days — '+ina.left+' day'+(ina.left===1?'':'s')+' left'; }
         const badgeHtml = isFunded ? '<div class="an-badge">FUNDED</div>' : (isReserved ? '<div class="an-badge reserved">READY</div>' : '');
-        an.innerHTML = `${badgeHtml}<div class="an-name">${a.nickname}</div><div class="an-pl" style="color:${aPl>=0?'var(--green)':'var(--red)'}">${fmt(aPl)}</div><div class="an-payout">${statusText}</div>`;
+        an.innerHTML = `${badgeHtml}<div class="an-name">${a.nickname}</div><div class="an-pl" style="color:${aPl>=0?'var(--green)':'var(--red)'}">${fmt(aPl)}</div><div class="an-payout${ina&&ina.warn?' inact-t':''}">${statusText}</div>`;
         an.addEventListener('click', ()=>{ state.scope = key; save(); renderAll(); });
         stage.appendChild(an);
 
@@ -2582,6 +2610,7 @@ function buildColorPicker(){
 function openAddFirmModal(){
   editingFirmId = null;
   document.getElementById('firmName').value='';
+  document.getElementById('firmInactDays').value='';
   document.getElementById('firmTrackTraded').checked = true;
   document.getElementById('btnMoveFirm').style.display='none';
   document.querySelector('#modalFirm h3').textContent = 'ADD FIRM';
@@ -2594,6 +2623,7 @@ function openEditFirmModal(firmId){
   const firm = getFirm(firmId); if(!firm) return;
   editingFirmId = firmId;
   document.getElementById('firmName').value = firm.name;
+  document.getElementById('firmInactDays').value = firmInactDays(firm);
   document.getElementById('firmTrackTraded').checked = firm.trackTraded!==false;
   const mv = document.getElementById('btnMoveFirm'); mv.style.display=''; mv.textContent = `⇄ Move to ${state.mode==='futures'?'Options':'Futures'} dashboard`;
   document.querySelector('#modalFirm h3').textContent = 'EDIT FIRM';
@@ -2610,12 +2640,12 @@ document.getElementById('btnSaveFirm').addEventListener('click', ()=>{
   if(!name){ alert('Enter a firm name'); return; }
   if(editingFirmId){
     const firm = getFirm(editingFirmId);
-    firm.name = name; firm.color = pickedColor; firm.trackTraded = document.getElementById('firmTrackTraded').checked;
+    firm.name = name; firm.color = pickedColor; firm.trackTraded = document.getElementById('firmTrackTraded').checked; firm.inactivityDays = Math.max(0, parseInt(document.getElementById('firmInactDays').value,10)||0);
     save(); closeModal('modalFirm'); renderAll();
     pushFeed(`Firm renamed to <b>${name}</b>`, pickedColor);
     if(document.getElementById('drawer').classList.contains('show')) openDrawer(editingFirmId);
   } else {
-    const firm = { id:uid(), name, color:pickedColor, accounts:[], evalDefaults:{...DEFAULT_EVAL_PARAMS}, fundedDefaults:{...DEFAULT_FUNDED_PARAMS}, blownCount:0, trackTraded: document.getElementById('firmTrackTraded').checked };
+    const firm = { id:uid(), name, color:pickedColor, accounts:[], evalDefaults:{...DEFAULT_EVAL_PARAMS}, fundedDefaults:{...DEFAULT_FUNDED_PARAMS}, blownCount:0, trackTraded: document.getElementById('firmTrackTraded').checked, inactivityDays: (document.getElementById('firmInactDays').value===''? defaultInactDays(name) : Math.max(0, parseInt(document.getElementById('firmInactDays').value,10)||0)) };
     state.firms.push(firm);
     save(); closeModal('modalFirm'); renderAll();
     pushFeed(`Firm <b>${name}</b> added to network — click its node's ✎ to add an account`, pickedColor);
@@ -2969,11 +2999,7 @@ document.getElementById('cmdBar').addEventListener('keydown', (e)=>{
 });
 
 /* ================= HUD ROW ================= */
-const SESSIONS = [
-  {n:'ASIA · TOKYO', tz:'Asia/Tokyo', o:[9,15]},
-  {n:'LONDON', tz:'Europe/London', o:[8,16.5]},
-  {n:'NEW YORK', tz:'America/New_York', o:[9.5,16]}
-];
+const SESSIONS = [...MARKETS].reverse().map(m=>({n:m.name==='TOKYO'?'ASIA · TOKYO':m.name,tz:m.tz,o:m.open}));
 function renderHudClock(){
   const now = new Date();
   const et = f=>new Intl.DateTimeFormat('en-US',Object.assign({timeZone:'America/New_York'},f)).format(now);
@@ -2982,8 +3008,8 @@ function renderHudClock(){
   document.getElementById('hcWd').textContent = et({weekday:'long'}).toUpperCase();
   document.getElementById('hcTime').textContent = et({hour:'numeric',minute:'2-digit',second:'2-digit',hour12:true});
   document.getElementById('hcSess').innerHTML = SESSIONS.map(m=>{
-    const o = marketIsOpen({tz:m.tz,open:m.o});
-    return '<div class="'+(o?'o':'c')+'">'+(o?'●':'○')+' '+m.n+' — '+(o?'OPEN':'CLOSED')+'</div>';
+    const st = marketState({tz:m.tz,open:m.o}), o = st==='open';
+    return '<div class="'+(o?'o':'c')+'">'+(o?'●':'○')+' '+m.n+' — '+(o?'OPEN':(st==='lunch'?'LUNCH':'CLOSED'))+'</div>';
   }).join('');
 }
 function renderHudBars(){
