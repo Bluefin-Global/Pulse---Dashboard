@@ -43,9 +43,9 @@ html,body{background:var(--void);color:var(--bright);font-family:var(--sans);min
 }
 @media(max-width:1780px){.et-clock{display:none;}}
 body{position:relative;}
-.app{position:relative;z-index:1;padding-bottom:36px;}
+.app{position:relative;z-index:1;padding-bottom:54px;}
 /* CNBC-style scrolling ticker */
-.tk-bar{position:fixed;left:0;right:0;bottom:0;height:32px;z-index:60;display:flex;align-items:stretch;background:linear-gradient(180deg,rgba(6,12,30,0.96),rgba(2,6,18,0.99));border-top:1px solid rgba(0,234,255,0.45);box-shadow:0 -4px 22px rgba(0,234,255,0.12);overflow:hidden;}
+.tk-bar{position:fixed;left:0;right:0;bottom:0;height:46px;z-index:60;display:flex;align-items:stretch;background:linear-gradient(180deg,rgba(6,12,30,0.96),rgba(2,6,18,0.99));border-top:1px solid rgba(0,234,255,0.45);box-shadow:0 -4px 22px rgba(0,234,255,0.12);overflow:hidden;}
 .tk-label{flex:0 0 auto;display:flex;align-items:center;gap:7px;padding:0 14px;background:linear-gradient(90deg,#0a3dff,#0a7bff);color:#fff;font:800 11px var(--mono);letter-spacing:2px;z-index:2;box-shadow:6px 0 14px rgba(0,0,0,0.5);}
 .tk-label i{width:7px;height:7px;border-radius:50%;background:#ff1f3d;box-shadow:0 0 8px 2px rgba(255,31,61,0.8);animation:mkBlink 1s steps(2,jump-none) infinite;}
 .tk-label small{font:600 9px var(--mono);letter-spacing:1px;color:#ffd24a;}
@@ -638,7 +638,7 @@ body[data-mode="options"] .topbar{border-bottom:1px solid rgba(255,45,240,0.55);
 </style>
 </head>
 <body>
-<div class="tk-bar" id="tkBar"><div class="tk-label"><i></i>MARKETS<small id="tkTag"></small></div><div class="tk-track"><div class="tk-row" id="tkRow"></div></div></div>
+<div class="tk-bar" id="tkBar"><div class="tk-label"><i></i>MARKETS<small id="tkTag">LIVE · FUTURES MAY BE DELAYED</small></div><div class="tk-track"><div class="tk-row" id="tkRow"></div></div></div>
 <div class="loading-overlay" id="loadingOverlay"><div class="lo-orb"></div><div class="lo-text">Loading Pulse...</div></div>
 
 <div class="auth-overlay" id="authOverlay">
@@ -1699,32 +1699,20 @@ const MARKETS = [
   {name:'TOKYO',    lon:139.7, lat:35.7, tz:'Asia/Tokyo',       open:[[9,11.5],[12.5,15.5]]}   // TSE: 9:00-11:30 and 12:30-15:30 JST (close extended to 15:30 in Nov 2024)
 ];
 
-/* ---------- Scrolling market ticker (CNBC-style) ----------
-   Live data: set QUOTE_ENDPOINT to a URL that returns [{sym,px,chg,pct}, ...] (e.g. a Firebase function that reads your Schwab market-data feed).
-   With no endpoint the ticker shows clearly-labelled DEMO values so the design can be reviewed. */
-const QUOTE_ENDPOINT = '';
-const TICKER_SYMBOLS = ['S&P 500','NASDAQ','DOW','RUSSELL 2000','VIX','ES','NQ','MES','MNQ','CL','GC','10-YR','BTC','SPY','QQQ','NVDA','AAPL','TSLA','MSFT','AMZN'];
-let tkDemo = null;
-function tkDemoQuotes(){
-  if(!tkDemo){ let seed=5; const r=()=>{ seed=(seed*16807)%2147483647; return seed/2147483647; };
-    tkDemo = TICKER_SYMBOLS.map(sym=>({sym, px:100+Math.round(r()*9000)/1, pct:(r()-0.5)*2.4})); }
-  return tkDemo.map(q=>{ const chg=q.px*q.pct/100; return {sym:q.sym, px:q.px, chg, pct:q.pct}; });
+/* ---------- Scrolling market ticker: TradingView Ticker Tape widget ----------
+   Edit TICKER_SYMBOLS to change what scrolls. Format is EXCHANGE:SYMBOL (futures use continuous contracts like CME_MINI:ES1!). */
+const TICKER_SYMBOLS = [{"proName": "AMEX:SPY", "title": "SPY"}, {"proName": "NASDAQ:QQQ", "title": "QQQ"}, {"proName": "CME_MINI:ES1!", "title": "ES"}, {"proName": "CME_MINI:NQ1!", "title": "NQ"}, {"proName": "AMEX:IWM", "title": "IWM"}, {"proName": "NASDAQ:AAPL", "title": "AAPL"}, {"proName": "NASDAQ:MSFT", "title": "MSFT"}, {"proName": "NASDAQ:GOOGL", "title": "GOOGL"}, {"proName": "NASDAQ:AMZN", "title": "AMZN"}, {"proName": "NASDAQ:NVDA", "title": "NVDA"}, {"proName": "NASDAQ:META", "title": "META"}, {"proName": "NASDAQ:TSLA", "title": "TSLA"}, {"proName": "NASDAQ:AVGO", "title": "AVGO"}, {"proName": "NASDAQ:AMD", "title": "AMD"}, {"proName": "NASDAQ:NFLX", "title": "NFLX"}, {"proName": "NYSE:ORCL", "title": "ORCL"}, {"proName": "NYSE:CRM", "title": "CRM"}, {"proName": "NASDAQ:ADBE", "title": "ADBE"}, {"proName": "NASDAQ:INTC", "title": "INTC"}, {"proName": "NASDAQ:CSCO", "title": "CSCO"}, {"proName": "NASDAQ:PLTR", "title": "PLTR"}, {"proName": "NASDAQ:QCOM", "title": "QCOM"}, {"proName": "NASDAQ:SPCX", "title": "SPCX"}, {"proName": "NYSE:TSM", "title": "TSM"}, {"proName": "NASDAQ:RKLB", "title": "RKLB"}, {"proName": "NASDAQ:MU", "title": "MU"}];
+function mountTicker(){
+  const track = document.querySelector('#tkBar .tk-track'); if(!track) return;
+  track.innerHTML = '';
+  const host = document.createElement('div'); host.className = 'tradingview-widget-container'; host.style.cssText = 'height:100%;width:100%;';
+  const inner = document.createElement('div'); inner.className = 'tradingview-widget-container__widget'; host.appendChild(inner);
+  const sc = document.createElement('script'); sc.type = 'text/javascript'; sc.async = true;
+  sc.src = 'https://s3.tradingview.com/external-embedding/embedding-ticker-tape.js';
+  sc.text = JSON.stringify({ symbols: TICKER_SYMBOLS, showSymbolLogo: false, isTransparent: true, displayMode: 'compact', colorTheme: 'dark', locale: 'en' });
+  host.appendChild(sc); track.appendChild(host);
 }
-async function tkGetQuotes(){
-  if(QUOTE_ENDPOINT){ try{ const res=await fetch(QUOTE_ENDPOINT,{cache:'no-store'}); if(res.ok){ const j=await res.json(); if(Array.isArray(j)&&j.length) return {live:true,quotes:j}; } }catch(e){ console.warn('ticker feed unavailable',e); } }
-  return {live:false,quotes:tkDemoQuotes()};
-}
-function tkFmt(n){ return Number(n).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}); }
-async function renderTicker(){
-  const {live,quotes}=await tkGetQuotes();
-  document.getElementById('tkTag').textContent = live ? '' : 'DEMO DATA';
-  const item=q=>{ const cls=q.chg>0?'tk-up':(q.chg<0?'tk-dn':'tk-fl'), ar=q.chg>0?'▲':(q.chg<0?'▼':'■');
-    return '<span class="tk-it"><span class="tk-sym">'+q.sym+'</span><span class="tk-px">'+tkFmt(q.px)+'</span><span class="tk-chg '+cls+'">'+ar+' '+tkFmt(Math.abs(q.chg))+' ('+(q.pct>=0?'+':'')+tkFmt(q.pct)+'%)</span></span>'; };
-  const html=quotes.map(item).join(''), row=document.getElementById('tkRow');
-  row.innerHTML=html+html;                                         // doubled so the loop is seamless
-  row.style.setProperty('--tkdur', Math.max(40, quotes.length*6)+'s');
-}
-renderTicker(); setInterval(renderTicker, 15000);
+mountTicker();
 
 function marketState(m){
   const parts = new Intl.DateTimeFormat('en-US',{timeZone:m.tz,weekday:'short',hour:'numeric',minute:'numeric',hour12:false}).formatToParts(new Date());
