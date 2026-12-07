@@ -1706,12 +1706,12 @@ const TICKER_SYMBOLS = [{"proName": "AMEX:SPY", "title": "SPY"}, {"proName": "NA
 function mountTicker(){
   const track = document.querySelector('#tkBar .tk-track'); if(!track) return;
   track.innerHTML = '';
-  const host = document.createElement('div'); host.className = 'tradingview-widget-container'; host.style.cssText = 'height:100%;width:100%;';
-  const inner = document.createElement('div'); inner.className = 'tradingview-widget-container__widget'; inner.style.cssText = 'height:100%;width:100%;'; host.appendChild(inner);
-  const sc = document.createElement('script'); sc.type = 'text/javascript'; sc.async = true;
-  sc.src = 'https://s3.tradingview.com/external-embedding/embedding-ticker-tape.js';
-  sc.text = JSON.stringify({ symbols: TICKER_SYMBOLS, showSymbolLogo: false, isTransparent: true, displayMode: 'compact', colorTheme: 'dark', locale: 'en' });
-  host.appendChild(sc); track.appendChild(host);
+  const cfg = { symbols: TICKER_SYMBOLS, showSymbolLogo: false, isTransparent: true, displayMode: 'compact', colorTheme: 'dark', locale: 'en', width: '100%', height: 46 };
+  const f = document.createElement('iframe');
+  f.src = 'https://www.tradingview-widget.com/embed-widget/ticker-tape/?locale=en#' + encodeURIComponent(JSON.stringify(cfg));
+  f.setAttribute('allowtransparency','true'); f.setAttribute('scrolling','no'); f.setAttribute('frameborder','0');
+  f.style.cssText = 'display:block;width:100%;height:100%;border:0;background:transparent;';
+  track.appendChild(f);
 }
 mountTicker();
 
